@@ -25,12 +25,11 @@ wrong host: `/public/*` resets the connection mid-response on the cluster host.
 
 THIS IS A SCRAPE, NOT AN API CONTRACT. Nothing obliges OCHA to keep the column
 names stable. One column was misspelled upstream (`People priritized`) until the
-owners fixed it to `People prioritized` (seen 2026-12-07; the job failed from
-2026-11-28 until then) — a trusting parser would have written zeros over a good
-snapshot.
-So `fetch_all` validates every expected column against the conceptual schema
-before issuing a single data query, and raises rather than returning partial
-data. Callers must let that abort the write.
+owners renamed it `People prioritized` in late Nov 2026; the refresh failed from
+2026-11-28 until this module was updated to the new name. So `fetch_all`
+validates every expected column against the conceptual schema before issuing a
+single data query, and raises rather than returning partial data. Callers must
+let that abort the write.
 """
 
 import base64
@@ -68,7 +67,8 @@ NATIONAL_ENTITY = "reprio_caseloads"
 
 # Grouping columns and summed measures, as named in the semantic model.
 # Names as published. `People prioritized` was `People priritized` until late
-# Nov 2026; its values were unchanged by the rename (checked 2026-12-07).
+# Nov 2026. The rename changed no values: on 2026-12-07 all 36,362 rows matched
+# the 2026-11-27 snapshot on every measure.
 DIM_COLS = [
     "planId", "country", "Year", "Pcode", "Disaggregation location", "AdmLevel",
     "Admin 0 P-Code", "Admin 1 P-Code", "Cluster Name", "IC Severity",
