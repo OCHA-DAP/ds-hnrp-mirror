@@ -102,11 +102,11 @@ uv run python scripts/export_site_data.py && open site/index.html
 - **`monitoring_admin` is a scrape, not an API contract.** The GHO dashboard is a
   publish-to-web Power BI report — public and anonymous by design, resource key
   in the embed URL, no auth bypass — but nothing obliges OCHA to keep the model
-  stable. One of the columns is misspelled upstream (`People priritized`), and
-  the day that typo is fixed a trusting parser would write zeros over a good
-  snapshot. So the refresh validates every entity and column against the report's
-  `conceptualschema` **before** issuing a data query and raises `SchemaChanged`
-  otherwise; append-only means the last good snapshot survives the failure. It
+  stable. One column was misspelled upstream (`People priritized`) until the
+  owners fixed it to `People prioritized` in late Nov 2026, and a trusting parser
+  would have written zeros over a good snapshot that day. So the refresh
+  validates every entity and column against the report's `conceptualschema`
+  **before** issuing a data query and raises `SchemaChanged` otherwise; append-only means the last good snapshot survives the failure. It
   also aborts if a per-country query comes back at the row-window cap, since a
   truncated result looks like a complete one. The durable fix is asking OCHA for
   the feed behind the report — worth doing.
