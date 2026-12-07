@@ -24,11 +24,12 @@ Skipping step 2 fails in a way that looks like a network fault rather than a
 wrong host: `/public/*` resets the connection mid-response on the cluster host.
 
 THIS IS A SCRAPE, NOT AN API CONTRACT. Nothing obliges OCHA to keep the column
-names stable — one of them is literally misspelled (`People priritized`), and
-the day that typo is fixed a trusting parser writes zeros over a good snapshot.
-So `fetch_all` validates every expected column against the conceptual schema
-before issuing a single data query, and raises rather than returning partial
-data. Callers must let that abort the write.
+names stable. One column was misspelled upstream (`People priritized`) until the
+owners renamed it `People prioritized` in late Nov 2026; the refresh failed from
+2026-11-28 until this module was updated to the new name. So `fetch_all`
+validates every expected column against the conceptual schema before issuing a
+single data query, and raises rather than returning partial data. Callers must
+let that abort the write.
 """
 
 import base64
@@ -65,14 +66,16 @@ PERIOD_ENTITY = "tbl_MonitoringPeriod"
 NATIONAL_ENTITY = "reprio_caseloads"
 
 # Grouping columns and summed measures, as named in the semantic model.
-# `People priritized` is misspelled upstream — mirrored verbatim on purpose.
+# Names as published. `People prioritized` was `People priritized` until late
+# Nov 2026. The rename changed no values: on 2026-12-07 all 36,362 rows matched
+# the 2026-11-27 snapshot on every measure.
 DIM_COLS = [
     "planId", "country", "Year", "Pcode", "Disaggregation location", "AdmLevel",
     "Admin 0 P-Code", "Admin 1 P-Code", "Cluster Name", "IC Severity",
     "IC Severity class",
 ]
 MEASURE_COLS = [
-    "People in need", "People targeted", "People priritized",
+    "People in need", "People targeted", "People prioritized",
     "People reached", "People prioritized reached",
 ]
 PERIOD_COLS = ["planId", "Year", "Country", "Latest update date"]
@@ -112,7 +115,7 @@ COLUMN_MAP = {
     "IC Severity class": "ic_severity_class",
     "People in need": "in_need",
     "People targeted": "targeted",
-    "People priritized": "prioritized_target",
+    "People prioritized": "prioritized_target",
     "People reached": "reached",
     "People prioritized reached": "prioritized_reached",
 }

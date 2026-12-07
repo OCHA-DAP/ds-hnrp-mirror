@@ -102,14 +102,14 @@ uv run python scripts/export_site_data.py && open site/index.html
 - **`monitoring_admin` is a scrape, not an API contract.** The GHO dashboard is a
   publish-to-web Power BI report — public and anonymous by design, resource key
   in the embed URL, no auth bypass — but nothing obliges OCHA to keep the model
-  stable. One of the columns is misspelled upstream (`People priritized`), and
-  the day that typo is fixed a trusting parser would write zeros over a good
-  snapshot. So the refresh validates every entity and column against the report's
-  `conceptualschema` **before** issuing a data query and raises `SchemaChanged`
-  otherwise; append-only means the last good snapshot survives the failure. It
-  also aborts if a per-country query comes back at the row-window cap, since a
-  truncated result looks like a complete one. The durable fix is asking OCHA for
-  the feed behind the report — worth doing.
+  stable: in late Nov 2026 the owners renamed the misspelled `People priritized`
+  to `People prioritized`, and the refresh failed from 28 Nov until the code
+  followed. So the refresh validates every entity and column against the
+  report's `conceptualschema` **before** issuing a data query and raises
+  `SchemaChanged` otherwise; snapshots are dated, so the last good one survives
+  the failure. It also aborts if a per-country query comes back at the
+  row-window cap, since a truncated result looks like a complete one. The
+  durable fix is asking OCHA for the feed behind the report — worth doing.
 - **Subnational monitoring sums sit below the national figures** the dashboard
   prints on its country table (Sudan 2.6M reached subnationally vs 8.0M
   nationally; Chad 0.05M vs 1.1M). A lot of delivery is reported without a
