@@ -41,6 +41,10 @@ def main():
     args = parser.parse_args()
 
     storage.ensure_tables()
+    # GHO-launch placeholders (refresh_gho_launch.py). HPC replaces one only once
+    # it has figures for the plan: a plan HPC lists as an empty shell would
+    # otherwise blank the placeholder until the launch task next runs.
+    held = storage.placeholder_plan_ids(write=True)
     for year in target_years(args):
         plans = hpc.list_plans(year)
         logger.info("%s: %s plans", year, len(plans))
@@ -53,6 +57,10 @@ def main():
                 row, caseloads = hpc.parse_plan(detail, year, funding)
             except Exception:
                 logger.exception("Failed to fetch/parse plan %s (%s)", plan_id, year)
+                continue
+            if plan_id in held and not storage.has_figures(row):
+                logger.info("Plan %s: HPC lists it without figures yet — keeping the "
+                            "GHO-launch placeholder", plan_id)
                 continue
             plan_rows.append(row)
             caseload_rows.extend(caseloads)

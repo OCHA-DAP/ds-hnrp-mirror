@@ -8,6 +8,9 @@
 #         refresh_needs        scripts/refresh_needs.py        → hpc.needs_admin      (after hpc)
 #         refresh_jiaf         scripts/refresh_jiaf.py         → hpc.severity/pin     (after hpc)
 #         refresh_monitoring   scripts/refresh_monitoring.py   → hpc.monitoring_*     (after hpc)
+#         refresh_gho_launch   scripts/refresh_gho_launch.py   → placeholder plans in hpc.plans/plan_caseloads
+#                              for GHO plans HPC hasn't published (after hpc; LEAF task — a
+#                              dashboard scrape failure must not block the site export)
 #         export_site          scripts/export_site_data.py     → site/data/**
 #         publish_site_data    scripts/site_data_blob.py upload → dev blob projects/ds-hnrp-mirror/site-data/
 #     The GitHub Pages deploy (deploy-site.yml, 08:00 UTC) copies site-data down.
@@ -147,6 +150,20 @@ resources:
             source: GIT
             parameters:
               - "scripts/refresh_monitoring.py"
+              - "--stage"
+              - "{{job.parameters.stage}}"
+        # Leaf on purpose: export_site does not wait for it, so a change in the
+        # scraped dashboard costs a day of placeholders, never the site export.
+        - task_key: refresh_gho_launch
+          depends_on:
+            - task_key: refresh_hpc
+          job_cluster_key: main
+          libraries: *libs
+          spark_python_task:
+            python_file: databricks/run_task.py
+            source: GIT
+            parameters:
+              - "scripts/refresh_gho_launch.py"
               - "--stage"
               - "{{job.parameters.stage}}"
         - task_key: export_site

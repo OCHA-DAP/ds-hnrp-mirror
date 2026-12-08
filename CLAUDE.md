@@ -53,4 +53,12 @@ appeals, RRPs, CAPs, other). GH Pages explorer deployed from Actions.
   (joins to `hpc.plans`) but is a Dec/June snapshot — the mirror pulls the same
   HPC/FTS APIs daily, so mid-cycle diffs = upstream revisions, not mirror bugs
   (verified 2026-08-04: 35/35 plans, exact except July-revised COL/COD/VEN).
+- `plans`/`plan_caseloads.data_source`: `hpc_api` or `gho_dashboard` = PROVISIONAL
+  GHO-launch figures (GHO 2027 launched 7 Dec 2026 before the public HPC API had the
+  plans). scripts/refresh_gho_launch.py (leaf DBX task after refresh_hpc) writes them
+  only for plans HPC hasn't published WITH figures; refresh_hpc's upsert-by-plan_id
+  replaces them once HPC has figures (it skips a held plan HPC lists empty).
+  Plan/cluster PiN, targeted, requirements only — no prioritized figures, no
+  funding; regional rows with aggregation type 'A' skipped. README "Provisional
+  GHO-launch plans".
 - KB pages: `pipelines/hnrp-mirror.md`, `infrastructure/datasets/hnrp.md`.

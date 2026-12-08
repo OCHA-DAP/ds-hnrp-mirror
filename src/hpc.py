@@ -141,6 +141,8 @@ def parse_plan(detail, year, funding_total=None):
         "affected": None,
         "expected_reach": None,
         "reached": None,
+        # Explicit, so the upsert relabels a GHO-dashboard placeholder row it replaces.
+        "data_source": "hpc_api",
     }
     plan_caseload = _first_caseload(detail.get("attachments"))
     if plan_caseload is not None:
@@ -162,6 +164,7 @@ def parse_plan(detail, year, funding_total=None):
             "affected": None,
             "expected_reach": None,
             "reached": None,
+            "data_source": "hpc_api",
         }
         row.update(_caseload_totals(cl))
         caseload_rows.append(row)
