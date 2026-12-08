@@ -135,12 +135,12 @@ class SchemaChanged(RuntimeError):
     """An expected entity or column is missing from the published model."""
 
 
-def _headers(post=False):
+def _headers(post=False, article=None):
     h = {
         "Accept": "application/json",
         "ActivityId": str(uuid.uuid4()),
         "RequestId": str(uuid.uuid4()),
-        "X-PowerBI-ResourceKey": _session()["resource_key"],
+        "X-PowerBI-ResourceKey": _session(article)["resource_key"],
     }
     if post:
         h["Content-Type"] = "application/json;charset=UTF-8"
@@ -155,10 +155,16 @@ def _apim(uri):
     return f"{p.scheme}://{'.'.join(host)}"
 
 
-def discover_embed():
-    """Read the resource key and tenant id out of the article page's iframe."""
+def discover_embed(article=None):
+    """Read the resource key and tenant id out of the article page's iframe.
+
+    The pinned fallback belongs to the monitoring report only: any other article
+    that stops embedding a report raises rather than silently querying the
+    wrong model.
+    """
+    article = article or ARTICLE_URL
     try:
-        r = requests.get(ARTICLE_URL, timeout=60, headers={
+        r = requests.get(article, timeout=60, headers={
             "User-Agent": "Mozilla/5.0 (compatible; ds-hnrp-mirror/1.0)"})
         r.raise_for_status()
         m = re.search(r"app\.powerbi\.com/view\?r=([A-Za-z0-9_-]+)", r.text)
@@ -169,75 +175,98 @@ def discover_embed():
         cfg = json.loads(base64.b64decode(blob))
         return cfg["k"], cfg["t"]
     except Exception as exc:
+        if article != ARTICLE_URL:
+            raise
         logger.warning(
             "Could not discover the embed from %s (%s) — falling back to the "
-            "resource key pinned on 2026-08-10", ARTICLE_URL, exc)
+            "resource key pinned on 2026-08-10", article, exc)
         return FALLBACK_RESOURCE_KEY, FALLBACK_TENANT_ID
 
 
-_STATE = {}
+# One session per article: each publish-to-web report has its own resource key
+# and model. Keyed by article URL; the default is the monitoring report.
+_STATES = {}
 
 
-def _session():
-    if not _STATE:
-        key, tenant = discover_embed()
-        _STATE.update(resource_key=key, tenant_id=tenant)
-        base = _apim(SEED_CLUSTER)
-        r = requests.get(f"{base}/public/routing/cluster/{tenant}",
-                         headers={"Accept": "application/json",
-                                  "ActivityId": str(uuid.uuid4()),
-                                  "RequestId": str(uuid.uuid4()),
-                                  "X-PowerBI-ResourceKey": key},
-                         timeout=60)
-        r.raise_for_status()
-        _STATE["base"] = _apim(r.json()["FixedClusterUri"])
-        meta = requests.get(
-            f"{_STATE['base']}/public/reports/{key}/modelsAndExploration"
-            "?preferReadOnlySession=true",
-            headers=_headers(), timeout=120)
-        meta.raise_for_status()
-        m = meta.json()
-        _STATE["dataset_id"] = m["models"][0]["dbName"]
-        _STATE["model_id"] = m["models"][0]["id"]
-        _STATE["report_id"] = m["exploration"]["report"]["objectId"]
-        _STATE["dataset_refreshed"] = m["models"][0].get("LastRefreshTime")
-        logger.info("Power BI model %s, last refreshed %s",
-                    _STATE["model_id"], _STATE["dataset_refreshed"])
-    return _STATE
+def _session(article=None):
+    article = article or ARTICLE_URL
+    state = _STATES.get(article)
+    if state is None:
+        key, tenant = discover_embed(article)
+        # Registered before the metadata call because _headers looks the key up
+        # through _session; dropped again if setup fails, so a retry starts clean.
+        state = _STATES[article] = {"resource_key": key, "tenant_id": tenant}
+        try:
+            _open_session(article, state)
+        except Exception:
+            _STATES.pop(article, None)
+            raise
+    return state
 
 
-def dataset_refreshed_at():
-    return _session().get("dataset_refreshed")
+def _open_session(article, state):
+    key, tenant = state["resource_key"], state["tenant_id"]
+    base = _apim(SEED_CLUSTER)
+    r = requests.get(f"{base}/public/routing/cluster/{tenant}",
+                     headers={"Accept": "application/json",
+                              "ActivityId": str(uuid.uuid4()),
+                              "RequestId": str(uuid.uuid4()),
+                              "X-PowerBI-ResourceKey": key},
+                     timeout=60)
+    r.raise_for_status()
+    state["base"] = _apim(r.json()["FixedClusterUri"])
+    meta = requests.get(
+        f"{state['base']}/public/reports/{key}/modelsAndExploration"
+        "?preferReadOnlySession=true",
+        headers=_headers(article=article), timeout=120)
+    meta.raise_for_status()
+    m = meta.json()
+    state["dataset_id"] = m["models"][0]["dbName"]
+    state["model_id"] = m["models"][0]["id"]
+    state["report_id"] = m["exploration"]["report"]["objectId"]
+    state["dataset_refreshed"] = m["models"][0].get("LastRefreshTime")
+    logger.info("Power BI model %s, last refreshed %s",
+                state["model_id"], state["dataset_refreshed"])
 
 
-def conceptual_schema():
-    s = _session()
+def dataset_refreshed_at(article=None):
+    return _session(article).get("dataset_refreshed")
+
+
+def conceptual_schema(article=None):
+    s = _session(article)
     r = requests.post(f"{s['base']}/public/reports/conceptualschema",
-                      headers=_headers(post=True),
+                      headers=_headers(post=True, article=article),
                       data=json.dumps({"modelIds": [s["model_id"]]}), timeout=120)
     r.raise_for_status()
     return r.json()
 
 
+def _entities(o):
+    if isinstance(o, dict):
+        if "Entities" in o:
+            return o["Entities"]
+        for v in o.values():
+            found = _entities(v)
+            if found:
+                return found
+    if isinstance(o, list):
+        for v in o:
+            found = _entities(v)
+            if found:
+                return found
+    return None
+
+
+def published_columns(article=None):
+    """{entity name: set of column/measure names} as the report publishes them."""
+    return {e["Name"]: {p["Name"] for p in e.get("Properties", [])}
+            for e in _entities(conceptual_schema(article)) or []}
+
+
 def validate_schema():
     """Raise unless every entity and column we read still exists."""
-    def entities(o):
-        if isinstance(o, dict):
-            if "Entities" in o:
-                return o["Entities"]
-            for v in o.values():
-                found = entities(v)
-                if found:
-                    return found
-        if isinstance(o, list):
-            for v in o:
-                found = entities(v)
-                if found:
-                    return found
-        return None
-
-    ents = {e["Name"]: {p["Name"] for p in e.get("Properties", [])}
-            for e in entities(conceptual_schema()) or []}
+    ents = published_columns()
     for name, cols in ((ENTITY, DIM_COLS + MEASURE_COLS),
                        (PERIOD_ENTITY, PERIOD_COLS),
                        (NATIONAL_ENTITY, NATIONAL_DIM_COLS + NATIONAL_MEASURE_COLS)):
@@ -255,9 +284,12 @@ def _field(alias, prop):
 
 
 def query(entity, cols=(), measures=(), where_col=None, where_value=None,
-          window=WINDOW, retries=3):
-    """Run one grouped semantic query; returns a list of dicts keyed by model name."""
-    s, alias = _session(), "d"
+          window=WINDOW, retries=3, article=None):
+    """Run one grouped semantic query; returns a list of dicts keyed by model name.
+
+    `article` picks the report (default: the monitoring dashboard).
+    """
+    s, alias = _session(article), "d"
     select, names = [], []
     for c in cols:
         select.append({"Column": _field(alias, c), "Name": f"{alias}.{c}"})
@@ -295,7 +327,7 @@ def query(entity, cols=(), measures=(), where_col=None, where_value=None,
     url = f"{s['base']}/public/reports/querydata?synchronous=true"
     for attempt in range(retries):
         try:
-            r = requests.post(url, headers=_headers(post=True),
+            r = requests.post(url, headers=_headers(post=True, article=article),
                               data=json.dumps(body), timeout=180)
             r.raise_for_status()
             rows = _decode(r.json(), names)

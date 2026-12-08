@@ -31,6 +31,7 @@
   .clustertable { margin: 0.25rem 0; }
   .clustertable td, .clustertable th { border: none; padding: 0.2rem 0.6rem; font-size: 0.8rem; }
   .note { color: var(--muted); font-size: 0.8rem; margin-top: 0.6rem; }
+  .prov { display: inline-block; font-size: 0.7rem; padding: 0 0.4rem; border: 1px solid var(--muted); border-radius: 999px; color: var(--muted); }
   .count { color: var(--muted); font-size: 0.85rem; }
 </style>
 </head>
@@ -68,7 +69,7 @@
         <tbody></tbody>
       </table>
     </div>
-    <p class="note">Click a plan for its cluster breakdown. Source: HPC API (api.hpc.tools) — plan caseloads, requirements and FTS funding.</p>
+    <p class="note">Click a plan for its cluster breakdown. Source: HPC API (api.hpc.tools) — plan caseloads, requirements and FTS funding. Plans marked <span class="prov">provisional</span> are GHO launch figures from the GHO country-plans dashboard, held until the HPC API publishes the plan.</p>
   </section>
 
   <section id="pane-needs" hidden>
@@ -209,7 +210,7 @@ function renderPlans() {
   tb.innerHTML = rows.map((p, i) => `
     <tr class="planrow" data-i="${i}">
       <td class="num">${p.year ?? ""}</td><td>${p.iso3 ?? ""}</td>
-      <td>${p.name ?? ""}</td><td>${p.plan_type ?? ""}</td>
+      <td>${p.name ?? ""}${p.data_source === "gho_dashboard" ? ' <span class="prov" title="GHO launch figure from the GHO dashboard; replaced automatically when the HPC API publishes this plan">provisional</span>' : ""}</td><td>${p.plan_type ?? ""}</td>
       <td class="num" title="${fmtFull(p.in_need)}">${fmt(p.in_need)}</td>
       <td class="num" title="${fmtFull(p.targeted)}">${fmt(p.targeted)}</td>
       <td class="num" title="${fmtFull(p.revised_requirements)}">${fmt(p.revised_requirements)}</td>
@@ -235,7 +236,7 @@ function toggleDetail(tr, p) {
   tr.after(det);
 }
 $("#plan-dl").addEventListener("click", () => {
-  const cols = ["year", "iso3", "code", "name", "plan_type", "total_population", "in_need", "targeted", "reached", "orig_requirements", "revised_requirements", "funding_total", "pct_funded"];
+  const cols = ["year", "iso3", "code", "name", "plan_type", "total_population", "in_need", "targeted", "reached", "orig_requirements", "revised_requirements", "funding_total", "pct_funded", "data_source"];
   download("hnrp_plans.csv", toCSV(filteredPlans(), cols));
 });
 

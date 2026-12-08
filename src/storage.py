@@ -24,13 +24,20 @@ PLAN_COLS = [
     "start_date", "end_date", "is_gho", "released_date", "source_updated_at",
     "orig_requirements", "revised_requirements", "funding_total",
     "total_population", "in_need", "targeted", "affected", "expected_reach",
-    "reached",
+    "reached", "data_source",
 ]
 CASELOAD_COLS = [
     "plan_id", "entity_id", "cluster_name", "requirements",
     "total_population", "in_need", "targeted", "affected", "expected_reach",
-    "reached",
+    "reached", "data_source",
 ]
+# `data_source` on plans / plan_caseloads. HPC_SOURCE rows come from the HPC
+# API (refresh_hpc.py). PLACEHOLDER_SOURCE rows are GHO-launch figures read from
+# the GHO dashboard for plans the public API has not released yet
+# (refresh_gho_launch.py); refresh_hpc's upsert overwrites them by plan_id the
+# day HPC publishes the plan.
+HPC_SOURCE = "hpc_api"
+PLACEHOLDER_SOURCE = "gho_dashboard"
 NEEDS_COLS = [
     "location_code", "location_name", "admin1_code", "admin1_name",
     "admin2_code", "admin2_name", "admin3_code", "admin3_name",
@@ -130,6 +137,9 @@ def ensure_tables():
     );
     CREATE INDEX IF NOT EXISTS needs_admin_loc_idx
         ON {SCHEMA}.needs_admin (location_code, admin_level);
+    -- Existing rows all came from the HPC API, so the default labels them.
+    ALTER TABLE {SCHEMA}.plans ADD COLUMN IF NOT EXISTS data_source text DEFAULT 'hpc_api';
+    ALTER TABLE {SCHEMA}.plan_caseloads ADD COLUMN IF NOT EXISTS data_source text DEFAULT 'hpc_api';
     ALTER TABLE {SCHEMA}.needs_admin ADD COLUMN IF NOT EXISTS admin3_code text;
     ALTER TABLE {SCHEMA}.needs_admin ADD COLUMN IF NOT EXISTS admin3_name text;
     CREATE TABLE IF NOT EXISTS {SCHEMA}.severity_admin (
@@ -272,6 +282,83 @@ def replace_caseloads(plan_ids, caseload_rows):
         for row in caseload_rows:
             conn.execute(sql, {**{c: row.get(c) for c in CASELOAD_COLS}, "refreshed_at": now})
     logger.info("Replaced caseloads for %s plans (%s rows)", len(plan_ids), len(caseload_rows))
+
+
+# An HPC plan row counts as published only once it carries figures: a plan the
+# API lists before its PiN and requirements are in must not blank a placeholder.
+_HPC_HAS_FIGURES = (
+    "{t}.data_source = 'hpc_api' AND (COALESCE({t}.in_need, 0) > 0"
+    " OR COALESCE({t}.revised_requirements, 0) > 0"
+    " OR COALESCE({t}.orig_requirements, 0) > 0)"
+)
+
+
+def hpc_published_plan_ids(write=False):
+    """Plan ids the HPC API has published WITH figures (placeholders stand down)."""
+    with get_engine(write=write).connect() as conn:
+        has_col = conn.execute(text(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = :s "
+            "AND table_name = 'plans' AND column_name = 'data_source'"),
+            {"s": SCHEMA}).first()
+        if not has_col:  # before the first ensure_tables: every row is HPC's
+            sql = (f"SELECT plan_id FROM {SCHEMA}.plans p WHERE COALESCE(p.in_need, 0) > 0"
+                   " OR COALESCE(p.revised_requirements, 0) > 0"
+                   " OR COALESCE(p.orig_requirements, 0) > 0")
+        else:
+            sql = (f"SELECT plan_id FROM {SCHEMA}.plans p WHERE "
+                   + _HPC_HAS_FIGURES.format(t="p"))
+        return {r[0] for r in conn.execute(text(sql))}
+
+
+def write_placeholders(plan_rows, caseload_rows):
+    """Upsert GHO-dashboard placeholder plans and replace their cluster rows.
+
+    One transaction. The upsert refuses (in SQL, not only in the caller) to
+    overwrite a plan the HPC API has published with figures, and cluster rows
+    are replaced only for the plans whose row was actually written, so an HPC
+    plan's caseloads are never deleted here.
+    """
+    if not plan_rows:
+        return []
+    now = datetime.now(timezone.utc)
+    cols = PLAN_COLS + ["refreshed_at"]
+    updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in cols if c != "plan_id")
+    upsert = text(
+        f"INSERT INTO {SCHEMA}.plans AS cur ({', '.join(cols)}) "
+        f"VALUES ({', '.join(':' + c for c in cols)}) "
+        f"ON CONFLICT (plan_id) DO UPDATE SET {updates} "
+        f"WHERE NOT ({_HPC_HAS_FIGURES.format(t='cur')}) "
+        "RETURNING plan_id"
+    )
+    ccols = CASELOAD_COLS + ["refreshed_at"]
+    insert_cl = text(
+        f"INSERT INTO {SCHEMA}.plan_caseloads ({', '.join(ccols)}) "
+        f"VALUES ({', '.join(':' + c for c in ccols)})"
+    )
+    written = []
+    with get_engine(write=True).begin() as conn:
+        for row in plan_rows:
+            got = conn.execute(upsert, {**{c: row.get(c) for c in PLAN_COLS},
+                                        "data_source": PLACEHOLDER_SOURCE,
+                                        "refreshed_at": now}).first()
+            if got is None:
+                logger.info("Plan %s: HPC has published it — placeholder skipped",
+                            row["plan_id"])
+            else:
+                written.append(got[0])
+        if written:
+            conn.execute(
+                text(f"DELETE FROM {SCHEMA}.plan_caseloads WHERE plan_id = ANY(:ids)"),
+                {"ids": written},
+            )
+            keep = set(written)
+            for row in caseload_rows:
+                if row["plan_id"] in keep:
+                    conn.execute(insert_cl, {**{c: row.get(c) for c in CASELOAD_COLS},
+                                             "data_source": PLACEHOLDER_SOURCE,
+                                             "refreshed_at": now})
+    logger.info("Wrote %s placeholder plans (%s offered)", len(written), len(plan_rows))
+    return written
 
 
 def replace_needs(df):
