@@ -22,9 +22,10 @@ any data query and a change raises.
 Cluster rows follow the HPC mirror's shape: one Protection row per plan. The
 dashboard lists "Protection - Overall" AND its parts (a "Protection" general
 row and the AoRs: Child Protection, GBV, Mine Action, HLP); the parts are
-dropped so the cluster rows add up to the plan (checked 2026-12-08: exact for
-18 of 20 plans with clusters; Chad's clusters sum above its plan total and
-Somalia publishes no cluster requirements yet).
+dropped so cluster REQUIREMENTS add up to the plan (checked 2026-12-08: within
+$2 for 18 of 20 plans with clusters; Chad's clusters sum above its plan total
+and Somalia's clusters carry no requirements yet). Cluster PiN never adds up to
+plan PiN (plan PiN is not a sum of sectors).
 """
 
 import logging
@@ -42,11 +43,16 @@ ARTICLE_URL = (
 )
 ENTITY = "G3_1_Global_GHO_Data"
 DIM_COLS = ["planId", "Year", "Plan Name", "planType", "planRefCode", "Country",
-            "Cluster"]
+            "Cluster", "Total Aggregation Type"]
 MEASURE_COLS = ["People in Need", "People Targeted", "Requirements"]
 # The plan total is published as a row of its own, alongside the clusters.
 PLAN_ROW = "Plan"
 PROTECTION_OVERALL = "Protection - Overall"
+# `Total Aggregation Type`: "F" on the plan's own figures. "A" marks the two
+# regional plans (Sudan RRP 1725, Horn of Africa-Yemen MRP 1728) whose dashboard
+# totals sit below the HDX GHO workbook; meaning unconfirmed, so those plans are
+# skipped rather than held at a figure known to disagree with the GHO.
+FULL_AGGREGATION = "F"
 
 # Dashboard plan-type codes -> the HPC API category names hpc.plans uses.
 PLAN_TYPES = {
@@ -128,6 +134,11 @@ def to_rows(raw, year=GHO_YEAR, source_updated_at=None):
             raise pbi.SchemaChanged(
                 f"plan {plan_id}: expected one {PLAN_ROW!r} total row, got {len(totals)}")
         t = totals[0]
+        if t.get("Total Aggregation Type") != FULL_AGGREGATION:
+            logger.warning("Plan %s (%s): aggregation type %r, not the plan's own total "
+                           "— skipped", plan_id, t.get("Country"),
+                           t.get("Total Aggregation Type"))
+            continue
         type_code = t.get("planType")
         if type_code not in PLAN_TYPES:
             logger.warning("Plan %s: unknown plan type %r kept as-is", plan_id, type_code)
@@ -181,9 +192,9 @@ def to_rows(raw, year=GHO_YEAR, source_updated_at=None):
 
         cl_req = sum(c["requirements"] or 0 for c in cl_rows)
         if cl_rows and req and cl_req == 0:
-            # Clusters published with zero requirements (Somalia at launch):
-            # "not split yet", not "$0" — store unknown so sums don't read as 0.
-            logger.warning("Plan %s: cluster requirements all zero against a plan "
+            # Clusters published without requirements (Somalia at launch: null in
+            # the source). "Not split yet", not "$0": keep them null.
+            logger.warning("Plan %s: clusters carry no requirements against a plan "
                            "total of %s — stored as null", plan_id, req)
             for c in cl_rows:
                 c["requirements"] = None

@@ -44,6 +44,13 @@ def main():
     # write=True for the read too: the job carries only the write credentials
     # (see refresh_monitoring.attach_iso3).
     published = storage.hpc_published_plan_ids(write=not args.dry_run)
+    # A placeholder only leaves when HPC publishes the same plan_id; one that
+    # drops off the dashboard first would sit here forever, so say so.
+    stale = (storage.placeholder_plan_ids(year=gho_launch.GHO_YEAR, write=not args.dry_run)
+             - {p["plan_id"] for p in plan_rows})
+    if stale:
+        logger.warning("Placeholders no longer on the dashboard (left as they are; "
+                       "delete by hand if withdrawn): %s", sorted(stale))
     todo = [p for p in plan_rows if p["plan_id"] not in published]
     done = sorted(p["plan_id"] for p in plan_rows if p["plan_id"] in published)
     logger.info("%s GHO %s plans on the dashboard: %s already published by HPC %s, "

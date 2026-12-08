@@ -66,26 +66,39 @@ HPC API has not yet published with figures.
 - **Hand-over is automatic.** `refresh_hpc.py` upserts plans by `plan_id` and
   replaces caseloads by plan, so the day HPC publishes a plan its row overwrites
   the placeholder (and relabels it `hpc_api`). From then on the placeholder writer
-  refuses that plan, in SQL as well as in Python. An HPC row counts as published
-  only once it carries PiN or requirements, so a plan HPC lists as an empty shell
-  keeps its placeholder.
+  refuses that plan, in SQL as well as in Python. The hand-over is one-way and
+  needs figures: `refresh_hpc.py` skips a held plan that HPC lists with no PiN and
+  no requirements, so an empty HPC shell never blanks a placeholder. (Note the
+  test is PiN OR requirements: an HPC row with requirements but no PiN takes over
+  and the dashboard PiN goes with it.)
+- **No clean-up step, with one exception:** a placeholder leaves only when HPC
+  publishes the same `plan_id`. A plan that drops off the dashboard first stays
+  as `gho_dashboard`; `refresh_gho_launch.py` logs those as warnings.
 - **Not carried:** prioritized target and prioritized requirements (no columns
   here; HPC rows would blank them on replacement), funding (FTS has none yet),
   dates, total population.
 - **Cluster rows** keep one Protection row per plan, like the HPC rows: the
   dashboard's "Protection - Overall" is kept and its parts (the "Protection"
-  general row and the AoRs) are dropped, so clusters add up to the plan. Synthetic
-  negative `entity_id`s (HPC ids are positive). Haiti, Niger, Nigeria and the
-  regional plans published plan totals only.
-- **Known quirks at launch (2026-12-08):** 27 of 29 plans match the HDX
-  `global-humanitarian-overview-2027` workbook exactly; Sudan RRP and the Horn of
-  Africa–Yemen MRP are smaller on the dashboard than in that workbook. Chad's
+  general row and the AoRs) are dropped, so cluster *requirements* add up to the
+  plan (cluster PiN never sums to plan PiN). Synthetic negative `entity_id`s (HPC
+  ids are positive). Haiti, Niger, Nigeria, Cuba and the regional plans published
+  plan totals only.
+- **Two regional plans are skipped:** Sudan RRP (1725) and the Horn of
+  Africa–Yemen MRP (1728) carry `Total Aggregation Type = 'A'` (every other plan
+  row is `'F'`) and their dashboard totals sit below the HDX GHO workbook, so
+  they wait for HPC. More generally the dashboard's regional figures are not on
+  HPC's basis (2026 regional rows were 2.0–2.4× the HPC API's), and regional plan
+  codes differ (RSDN27 on the dashboard, RREG… in HPC): expect a step at hand-over.
+- **Known quirks at launch (2026-12-08):** the 27 plans loaded match the HDX
+  `global-humanitarian-overview-2027` workbook exactly on PiN, targeted and
+  requirements. Chad's
   cluster requirements sum above its plan total; Somalia's clusters carry no
   requirements yet (stored null, not 0). Several plans repeat their 2026 figures
   (Syria and Cuba exactly) — upstream carry-overs, mirrored as published.
 - **Next GHO:** point `src/gho_launch.py` (`GHO_YEAR`, `ARTICLE_URL`) at the new
   launch article; the dashboard model may be rebuilt, and the schema check will
-  say so.
+  say so. First check `hpc.plans` for leftover `gho_dashboard` rows of the old
+  year: re-pointing stops refreshing them.
 - `hpc.needs_admin` — HAPI humanitarian-needs mirror + Global HNO admin-3 rows (admin 0–3 × sector × category × status). Full replace on refresh.
 - `hpc.severity_admin` — JIAF intersectoral final severity (1–5) per admin area × population group, parsed from per-country workbooks (localized EN/FR/ES templates; anchor-based parser, unparseable files logged). Full replace on refresh.
 - `hpc.pin_admin` — JIAF intersectoral overall PiN (preliminary + final) per admin area × population group, from the same workbooks ("WS - 3.1 Overall PiN" / "PiN" sheet). Two severity columns: `severity` = the PiN sheet's own column, mirrored as-is (it's only a lookup of WS-3.2 and country offices break it); **`final_severity` = the WS-3.2 final severity joined on the unit at refresh time** (deepest admin code, name fallback; population group with area-level fallback). **PBS = final PiN grouped by `COALESCE(final_severity, severity)`** — the distribution the 2025 Humanitarian Reset reintroduced (overall PiN counts only phase-3+ areas from HPC 2026 on). Refresh logs warn when the two columns disagree. Full replace on refresh.

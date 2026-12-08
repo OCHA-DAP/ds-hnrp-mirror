@@ -286,11 +286,39 @@ def replace_caseloads(plan_ids, caseload_rows):
 
 # An HPC plan row counts as published only once it carries figures: a plan the
 # API lists before its PiN and requirements are in must not blank a placeholder.
+# A row is HPC's if labelled so OR if it carries fields a placeholder never has
+# (release/start dates): a refresh_hpc that predates the data_source column
+# overwrites a placeholder's figures but not its label.
 _HPC_HAS_FIGURES = (
-    "{t}.data_source = 'hpc_api' AND (COALESCE({t}.in_need, 0) > 0"
+    "({t}.data_source = 'hpc_api' OR {t}.released_date IS NOT NULL"
+    " OR {t}.start_date IS NOT NULL)"
+    " AND (COALESCE({t}.in_need, 0) > 0"
     " OR COALESCE({t}.revised_requirements, 0) > 0"
     " OR COALESCE({t}.orig_requirements, 0) > 0)"
 )
+
+
+def has_figures(row):
+    """Python twin of the figures half of _HPC_HAS_FIGURES, for a parsed plan row."""
+    return any((row.get(c) or 0) > 0
+               for c in ("in_need", "revised_requirements", "orig_requirements"))
+
+
+def placeholder_plan_ids(year=None, write=False):
+    """Plan ids currently held as GHO-dashboard placeholders."""
+    sql = f"SELECT plan_id FROM {SCHEMA}.plans WHERE data_source = :s"
+    params = {"s": PLACEHOLDER_SOURCE}
+    if year is not None:
+        sql += " AND year = :y"
+        params["y"] = year
+    with get_engine(write=write).connect() as conn:
+        has_col = conn.execute(text(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = :s "
+            "AND table_name = 'plans' AND column_name = 'data_source'"),
+            {"s": SCHEMA}).first()
+        if not has_col:
+            return set()
+        return {r[0] for r in conn.execute(text(sql), params)}
 
 
 def hpc_published_plan_ids(write=False):

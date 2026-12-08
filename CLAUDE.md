@@ -57,6 +57,8 @@ appeals, RRPs, CAPs, other). GH Pages explorer deployed from Actions.
   GHO-launch figures (GHO 2027 launched 7 Dec 2026 before the public HPC API had the
   plans). scripts/refresh_gho_launch.py (leaf DBX task after refresh_hpc) writes them
   only for plans HPC hasn't published WITH figures; refresh_hpc's upsert-by-plan_id
-  replaces them, no clean-up step. Plan/cluster PiN, targeted, requirements only —
-  no prioritized figures, no funding. README "Provisional GHO-launch plans".
+  replaces them once HPC has figures (it skips a held plan HPC lists empty).
+  Plan/cluster PiN, targeted, requirements only — no prioritized figures, no
+  funding; regional rows with aggregation type 'A' skipped. README "Provisional
+  GHO-launch plans".
 - KB pages: `pipelines/hnrp-mirror.md`, `infrastructure/datasets/hnrp.md`.
